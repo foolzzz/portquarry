@@ -354,7 +354,7 @@ impl GuestSession {
                 .wants_camera()
     }
 
-    #[cfg(any(target_os = "ios", target_os = "android"))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
     pub(crate) fn set_sound(&mut self, enabled: bool) {
         self.process.set_sound(enabled);
         if let Some(app) = &mut self.foreground {
@@ -537,7 +537,7 @@ impl GuestSession {
         Ok(())
     }
 
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     pub(crate) fn jit_active(&self) -> bool {
         let visible_app = self.foreground.as_ref().filter(|app| {
             !app.starting && self.returning_home.is_none()

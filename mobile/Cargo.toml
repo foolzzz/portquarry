@@ -10,6 +10,7 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 [features]
 android-jit = ["portquarry-runtime/android-jit"]
 ios-jit = ["portquarry-runtime/ios-jit"]
+macos-jit = ["portquarry-runtime/macos-jit"]
 bitmap-accel = ["portquarry-runtime/bitmap-accel"]
 profile = ["portquarry-runtime/profile"]
 
@@ -30,6 +31,9 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+pqcpu = { path = "../cpu" }
 
 [profile.release]
 lto = "thin"

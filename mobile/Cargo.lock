@@ -544,6 +544,7 @@ dependencies = [
  "lzma-rust2",
  "plist",
  "portquarry-runtime",
+ "pqcpu",
  "ruzstd",
  "sha1",
  "tar",

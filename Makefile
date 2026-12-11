@@ -3,6 +3,7 @@ PACKAGE_VERSION ?= 0.5.36
 IOS_SIMULATOR ?= booted
 IOS_PACKAGE ?= build/dist/PortQuarry-$(PACKAGE_VERSION)-iOS-arm64-unsigned.ipa
 ANDROID_PACKAGE ?= build/dist/PortQuarry-$(PACKAGE_VERSION)-Android-arm64.apk
+MACOS_APP ?= build/dist/PortQuarry.app
 ANDROID_VERSION_CODE ?= 20057
 
 .PHONY: cpu cpu-test ios-simulator ios-ipa ios-device-check release
@@ -409,3 +410,7 @@ build/workqueue-probe.o: guest/workqueue-probe.s | build
 .PHONY: android-apk
 android-apk:
 	bash android/build-apk.sh
+
+.PHONY: macos-app
+macos-app:
+	bash macos/build-app.sh "$(MACOS_APP)" "$(PACKAGE_VERSION)"
