@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 
-/// Opt-in diagnostic logging scoped to ~/Library/Application Support/PortQuarry/Diagnostics.
+/// Opt-in diagnostic logging scoped to ~/.portquarry/Diagnostics (avoids macOS TCC prompts).
 enum DiagnosticLog {
     static let enabledKey = "diagnosticLog"
 
@@ -10,8 +10,11 @@ enum DiagnosticLog {
     private static var active = false
 
     static var storageRoot: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("PortQuarry", isDirectory: true)
+        if let custom = ProcessInfo.processInfo.environment["PQ_DATA_HOME"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".portquarry", isDirectory: true)
     }
 
     static var directory: URL {

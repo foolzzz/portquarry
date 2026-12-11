@@ -97,7 +97,7 @@ final class GuestSession: ObservableObject {
     private var homeNetwork = false
     private var pendingStart: (() -> Void)?
 
-    /// All app data lives inside ~/Library/Application Support/PortQuarry (never pollutes ~/Documents).
+    /// All app data lives inside ~/.portquarry (avoids macOS TCC prompts on ~/Downloads, ~/Documents, and ~/Library).
     let storageRoot: URL = DiagnosticLog.storageRoot
     var support: URL { storageRoot }
     var documents: URL { storageRoot.appendingPathComponent("Documents", isDirectory: true) }
@@ -355,19 +355,10 @@ final class GuestSession: ObservableObject {
             .sorted { $0.path < $1.path }
     }
 
-    /// Detects IPSW files in the app's Documents folder and matching 10A403 IPSWs in ~/Downloads.
+    /// Detects IPSW files placed inside ~/.portquarry/Documents (never scans TCC-protected ~/Downloads).
     var firmwarePackages: [URL] {
-        var found: [URL] = []
         let docItems = (try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil)) ?? []
-        found += docItems.filter { $0.pathExtension.lowercased() == "ipsw" }
-        if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
-            let dlItems = (try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil)) ?? []
-            found += dlItems.filter {
-                $0.pathExtension.lowercased() == "ipsw" && $0.lastPathComponent.localizedCaseInsensitiveContains("10A403")
-            }
-        }
-        var seen = Set<String>()
-        return found.filter { seen.insert($0.path).inserted }.sorted { $0.path < $1.path }
+        return docItems.filter { $0.pathExtension.lowercased() == "ipsw" }.sorted { $0.path < $1.path }
     }
 
     var includedGames: [URL] {
