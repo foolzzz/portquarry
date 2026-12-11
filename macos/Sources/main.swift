@@ -16,7 +16,7 @@ private func runSelfTest() -> Int32 {
     let hasLogo = Bundle.main.url(forResource: "logo", withExtension: "png") != nil
     let hasBuzzBee = Bundle.main.url(forResource: "BuzzBee", withExtension: "ipa", subdirectory: "Games") != nil
     let storagePath = DiagnosticLog.storageRoot.path
-    let storageScoped = storagePath.hasSuffix("Library/Application Support/PortQuarry")
+    let storageScoped = storagePath.hasSuffix("/.portquarry")
 
     let allOk = jitOk && hasIcon && hasLogo && hasBuzzBee && storageScoped
     let report: [String: Any] = [
