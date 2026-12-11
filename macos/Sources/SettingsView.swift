@@ -12,6 +12,8 @@ struct SettingsView: View {
     @AppStorage("sound") private var sound = true
     @AppStorage("bitmapAcceleration") private var bitmapAcceleration = true
     @AppStorage("uikitWindowServer") private var uikitWindowServer = true
+    @AppStorage("hardwareKeyboardTyping") private var hardwareKeyboardTyping = true
+    @AppStorage("trackpadScrollSwipe") private var trackpadScrollSwipe = true
     @AppStorage("safariAddress") private var safariAddress = "http://info.cern.ch/"
     @AppStorage(DiagnosticLog.enabledKey) private var diagnosticLog = false
 
@@ -135,6 +137,8 @@ struct SettingsView: View {
                         .onChange(of: uikitWindowServer) { enabled in
                             pq_guest_set_uikit_window_server(enabled)
                         }
+                    Toggle("Mac 实体键盘映射输入（英文键盘 + Esc 回主屏）", isOn: $hardwareKeyboardTyping)
+                    Toggle("触控板双指滚动 / 滚轮映射滑动", isOn: $trackpadScrollSwipe)
                     HStack {
                         Text("虚拟重力倾斜：\(Int(host.tiltDegrees))°")
                         Spacer()
@@ -170,9 +174,16 @@ struct SettingsView: View {
 
                 Section("数据与诊断") {
                     HStack {
-                        Button("在 Finder 中打开数据目录") {
+                        Button("打开数据目录") {
                             session.openDataFolderInFinder()
                         }
+                        Button("浏览 /var/mobile") {
+                            session.openGuestMobileFolderInFinder()
+                        }
+                        Button("浏览 RootFS") {
+                            session.openFirmwareFolderInFinder()
+                        }
+                        .disabled(session.firmware == nil)
                         Spacer()
                         Text("内存约 \(DiagnosticLog.footprintMegabytes()) MB")
                             .font(.caption)

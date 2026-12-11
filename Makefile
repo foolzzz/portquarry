@@ -4,6 +4,7 @@ IOS_SIMULATOR ?= booted
 IOS_PACKAGE ?= build/dist/PortQuarry-$(PACKAGE_VERSION)-iOS-arm64-unsigned.ipa
 ANDROID_PACKAGE ?= build/dist/PortQuarry-$(PACKAGE_VERSION)-Android-arm64.apk
 MACOS_APP ?= build/dist/PortQuarry.app
+MACOS_APP_WITH_IOS6 ?= build/dist/PortQuarry-$(PACKAGE_VERSION)-macOS-arm64-with-ios6.app
 ANDROID_VERSION_CODE ?= 20057
 
 .PHONY: cpu cpu-test ios-simulator ios-ipa ios-device-check release
@@ -411,6 +412,10 @@ build/workqueue-probe.o: guest/workqueue-probe.s | build
 android-apk:
 	bash android/build-apk.sh
 
-.PHONY: macos-app
+.PHONY: macos-app macos-app-with-ios6
 macos-app:
 	bash macos/build-app.sh "$(MACOS_APP)" "$(PACKAGE_VERSION)"
+
+macos-app-with-ios6:
+	@test -f "$(IOS_FIRMWARE_ARCHIVE)" || { echo "Pack the firmware first with pack-ios-firmware into $(IOS_FIRMWARE_ARCHIVE)." >&2; exit 2; }
+	bash macos/build-app.sh "$(MACOS_APP_WITH_IOS6)" "$(PACKAGE_VERSION)" "$(IOS_FIRMWARE_ARCHIVE)"
