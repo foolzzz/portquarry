@@ -119,6 +119,15 @@ struct PortQuarryMacApp: App {
                     session.openDataFolderInFinder()
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+
+                Button("浏览 iOS 6 用户沙盒 (/var/mobile)") {
+                    session.openGuestMobileFolderInFinder()
+                }
+
+                Button("浏览 iOS 6 系统根目录 (RootFS)") {
+                    session.openFirmwareFolderInFinder()
+                }
+                .disabled(session.firmware == nil)
             }
 
             CommandMenu("视图") {
@@ -300,6 +309,9 @@ struct MacContentView: View {
                 }
             }
             autorunDone = true
+            if let script = env["PQ_SCRIPT"], !script.isEmpty {
+                session.runScript(script, network: network, sound: sound)
+            }
             switch env["PQ_AUTORUN"] {
             case "home": session.runHome(network: network, sound: sound)
             case "settings": session.runSettings(network: network)
@@ -614,7 +626,7 @@ struct MacScreenView: View {
             .padding(.horizontal, 16)
 
             if session.runsHome, !homeHintDone, title == "iOS 6" {
-                Text("按住鼠标左键向右拖动滑块解锁（按住 ⌥ 拖拽可模拟双指缩放）")
+                Text("向右拖动滑块解锁 · 支持触控板滑动、Mac 键盘打字、Esc 回主屏")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 16)

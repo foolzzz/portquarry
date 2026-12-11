@@ -89,6 +89,11 @@ final class GuestSession: ObservableObject {
     private var frameScheduled = false
     private var frameCount = 0
     private var frameWindow = Date()
+    private var totalFrames = 0
+    private var peakFramesPerSecond = 0
+    private var captureTimer: Timer?
+    private var completedScript = false
+    private var scriptError: String?
     private var homeNetwork = false
     private var pendingStart: (() -> Void)?
 
@@ -149,8 +154,170 @@ final class GuestSession: ObservableObject {
             }
         }
 
+        if ProcessInfo.processInfo.environment["PQ_CAPTURE"] == "1" {
+            startCapture()
+        }
         DiagnosticLog.startIfEnabled(firmwareInstalled: firmware != nil)
         phase = .idle
+    }
+
+    private func startCapture() {
+        let files = FileManager.default
+        try? files.createDirectory(at: diagnosticsDirectory, withIntermediateDirectories: true)
+        let items = (try? files.contentsOfDirectory(at: diagnosticsDirectory, includingPropertiesForKeys: nil)) ?? []
+        for item in items where item.lastPathComponent.hasPrefix("step-") && item.pathExtension == "png" {
+            try? files.removeItem(at: item)
+        }
+        setenv("PQ_GUEST_LOG", diagnosticsDirectory.appendingPathComponent("guest.log").path, 1)
+        captureTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.writeCaptureSnapshot()
+        }
+    }
+
+    private func writeCaptureSnapshot() {
+        let savedFrame = saveCapture("frame.png")
+        let status: [String: Any] = [
+            "phase": phase.description,
+            "fps": framesPerSecond,
+            "peak_fps": peakFramesPerSecond,
+            "frames": totalFrames,
+            "jit_active": jitActive,
+            "memory_mb": DiagnosticLog.footprintMegabytes(),
+            "firmware": firmware?.path ?? "",
+            "rust": rustGuest != nil,
+            "frame_saved": savedFrame,
+            "script_done": completedScript,
+            "script_error": scriptError ?? "",
+            "time": Date().timeIntervalSince1970,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: status, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: diagnosticsDirectory.appendingPathComponent("status.json"), options: .atomic)
+        }
+    }
+
+    @discardableResult
+    private func saveCapture(_ name: String) -> Bool {
+        guard let image else { return false }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            return false
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: diagnosticsDirectory, withIntermediateDirectories: true)
+            try (data as Data).write(to: diagnosticsDirectory.appendingPathComponent(name), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func isLockScreenReady(_ frame: CGImage) -> Bool {
+        guard let data = frame.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data),
+              frame.width >= 320, frame.height >= 480 else { return false }
+        let x = frame.width * 60 / 640
+        let y = frame.height * 860 / 960
+        let offset = y * frame.bytesPerRow + x * 4
+        guard offset + 3 <= CFDataGetLength(data) else { return false }
+        // Little-endian 0xXXRRGGBB stores [B, G, R, X] at offset+0..2; lock slider knob is bright gray/white (>170).
+        return bytes[offset] > 170 && bytes[offset + 1] > 170 && bytes[offset + 2] > 170
+    }
+
+    /// Runs automated verification scripts such as "wait-lockscreen:90;capture:lockscreen;drag:50,430,250,430,24".
+    func runScript(_ script: String, network: Bool, sound: Bool) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let fail = { (message: String) in
+                DispatchQueue.main.sync {
+                    self.scriptError = message
+                    self.completedScript = true
+                    self.writeCaptureSnapshot()
+                    if ProcessInfo.processInfo.environment["PQ_QUIT_AFTER_SCRIPT"] == "1" {
+                        NSApplication.shared.terminate(nil)
+                    }
+                }
+            }
+            for step in script.split(separator: ";") {
+                let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+                switch parts.first {
+                case "wait":
+                    Thread.sleep(forTimeInterval: Double(parts.last ?? "1") ?? 1)
+                case "wait-frame":
+                    let timeout = min(180, max(1, Double(parts.last ?? "45") ?? 45))
+                    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+                    while ProcessInfo.processInfo.systemUptime < deadline {
+                        if DispatchQueue.main.sync(execute: { self.image != nil }) { break }
+                        Thread.sleep(forTimeInterval: 0.1)
+                    }
+                    if !DispatchQueue.main.sync(execute: { self.image != nil }) {
+                        fail("Timed out waiting for first frame")
+                        return
+                    }
+                case "wait-lockscreen":
+                    let timeout = min(180, max(1, Double(parts.last ?? "90") ?? 90))
+                    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+                    var matched = false
+                    while ProcessInfo.processInfo.systemUptime < deadline {
+                        if let frame = DispatchQueue.main.sync(execute: { self.image }),
+                           Self.isLockScreenReady(frame) {
+                            matched = true
+                            break
+                        }
+                        Thread.sleep(forTimeInterval: 0.1)
+                    }
+                    if !matched {
+                        fail("Timed out waiting for iOS 6 lock screen")
+                        return
+                    }
+                case "tap":
+                    let vals = (parts.last ?? "").split(separator: ",").compactMap { Double($0) }
+                    guard vals.count >= 2 else { continue }
+                    let hold = vals.count >= 3 ? vals[2] / 1000.0 : 0.12
+                    DispatchQueue.main.sync { self.touch("down", finger: 1, x: CGFloat(vals[0]), y: CGFloat(vals[1])) }
+                    Thread.sleep(forTimeInterval: hold)
+                    DispatchQueue.main.sync { self.touch("up", finger: 1, x: CGFloat(vals[0]), y: CGFloat(vals[1])) }
+                case "drag":
+                    let vals = (parts.last ?? "").split(separator: ",").compactMap { Double($0) }
+                    guard vals.count >= 4 else { continue }
+                    let steps = max(2, Int(vals.count >= 5 ? vals[4] : 24))
+                    let (x1, y1, x2, y2) = (vals[0], vals[1], vals[2], vals[3])
+                    DispatchQueue.main.sync { self.touch("down", finger: 1, x: CGFloat(x1), y: CGFloat(y1)) }
+                    for i in 1...steps {
+                        Thread.sleep(forTimeInterval: 1.0 / 60.0)
+                        let t = Double(i) / Double(steps)
+                        let cx = x1 + (x2 - x1) * t
+                        let cy = y1 + (y2 - y1) * t
+                        DispatchQueue.main.sync { self.touch("move", finger: 1, x: CGFloat(cx), y: CGFloat(cy)) }
+                    }
+                    Thread.sleep(forTimeInterval: 0.08)
+                    DispatchQueue.main.sync { self.touch("up", finger: 1, x: CGFloat(x2), y: CGFloat(y2)) }
+                case "home":
+                    DispatchQueue.main.sync { self.returnHome() }
+                case "shortcut":
+                    guard parts.count == 2 else { continue }
+                    let identifier = parts[1]
+                    DispatchQueue.main.sync { self.openSystemShortcut(identifier, title: identifier, network: network) }
+                case "capture":
+                    let label = parts.last ?? "frame"
+                    let ok = DispatchQueue.main.sync { self.saveCapture("step-\(label).png") }
+                    if !ok {
+                        fail("Could not capture step-\(label).png")
+                        return
+                    }
+                default:
+                    break
+                }
+            }
+            DispatchQueue.main.sync {
+                self.completedScript = true
+                self.writeCaptureSnapshot()
+                if ProcessInfo.processInfo.environment["PQ_QUIT_AFTER_SCRIPT"] == "1" {
+                    NSApplication.shared.terminate(nil)
+                }
+            }
+        }
     }
 
     func setSound(_ enabled: Bool) {
@@ -491,6 +658,31 @@ final class GuestSession: ObservableObject {
     }
 
     @MainActor
+    func openGuestMobileFolderInFinder() {
+        let mobileDir = rustDataDirectory.appendingPathComponent("mobile", isDirectory: true)
+        let target = FileManager.default.fileExists(atPath: mobileDir.path) ? mobileDir : rustDataDirectory
+        try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(target)
+    }
+
+    @MainActor
+    func openFirmwareFolderInFinder() {
+        guard let firmware else { return }
+        NSWorkspace.shared.open(firmware)
+    }
+
+    @MainActor
+    func pressHomeFromKeyboard() {
+        let network = UserDefaults.standard.bool(forKey: "guestNetwork")
+        let sound = UserDefaults.standard.object(forKey: "sound") as? Bool ?? true
+        if runsHome {
+            returnHome()
+        } else {
+            switchTo { self.runHome(network: network, sound: sound) }
+        }
+    }
+
+    @MainActor
     func showToast(_ message: String) {
         toastMessage = message
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
@@ -536,9 +728,11 @@ final class GuestSession: ObservableObject {
             if self.jitActive != latest.jitActive { self.jitActive = latest.jitActive }
             self.image = latest.image
             self.frameCount += 1
+            self.totalFrames += 1
             let elapsed = Date().timeIntervalSince(self.frameWindow)
             if elapsed >= 1.0 {
                 self.framesPerSecond = Int((Double(self.frameCount) / elapsed).rounded())
+                self.peakFramesPerSecond = max(self.peakFramesPerSecond, self.framesPerSecond)
                 self.frameCount = 0
                 self.frameWindow = Date()
             }
