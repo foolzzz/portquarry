@@ -621,3 +621,53 @@ unsafe extern "C" fn pq_diagnostics_start(path: *const c_char) -> bool {
 unsafe extern "C" fn pq_diagnostics_stop() {
     crate::diagnostics::stop();
 }
+
+/// Runs a 100-iteration ARMv7 loop (>32 hot threshold) to verify interpreter and AArch64 JIT execution.
+/// Returns 2 when native JIT compiled and ran, 1 when interpreter ran without JIT, 0 on error.
+#[cfg(target_os = "macos")]
+#[no_mangle]
+pub extern "C" fn pq_macos_jit_self_test() -> i32 {
+    use pqcpu::cpu::{Cpu, Stop};
+    const CODE: u32 = 0x1_0000;
+    // mov r0, #0 ; mov r1, #100 ; loop: add r0, r0, #1 ; subs r1, r1, #1 ; bne loop ; svc #0x80
+    let program: [u32; 6] = [
+        0xe3a0_0000,
+        0xe3a0_1064,
+        0xe280_0001,
+        0xe251_1001,
+        0x1aff_fffc,
+        0xef00_0080,
+    ];
+    let bytes: Vec<u8> = program.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut cpu = Cpu::new();
+    if !cpu.mem.map(CODE, 0x1000, 5) || !cpu.mem.write_raw(CODE, &bytes) {
+        return 0;
+    }
+    cpu.st.r[15] = CODE;
+    let stop = cpu.run(10_000, u32::MAX);
+    if stop != Stop::Svc || cpu.st.r[0] != 100 {
+        return 0;
+    }
+    if cpu.jit_active() {
+        2
+    } else {
+        1
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::pq_macos_jit_self_test;
+
+    #[test]
+    fn macos_jit_self_test_runs() {
+        let code = pq_macos_jit_self_test();
+        if cfg!(all(feature = "macos-jit", target_arch = "aarch64"))
+            && std::env::var_os("PQ_JIT").as_deref() != Some(std::ffi::OsStr::new("0"))
+        {
+            assert_eq!(code, 2, "expected AArch64 JIT to compile and execute on macOS");
+        } else {
+            assert_eq!(code, 1, "expected ARMv7 interpreter fallback to succeed");
+        }
+    }
+}

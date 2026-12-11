@@ -86,6 +86,7 @@ The shared Rust session passes touches to the foreground guest and returns frame
 | --- | --- |
 | `make ios-ipa` | macOS, Xcode, XcodeGen, and Rust target `aarch64-apple-ios`. Builds an unsigned IPA. |
 | `make android-apk` | JDK, Android SDK Platform 36, Build Tools 36.0.0, NDK 28.1.13356709, and Rust target `aarch64-linux-android`. Builds a test-signed APK by default. |
+| `make macos-app` | Apple Silicon macOS with Command Line Tools (`swiftc`, `clang`, `codesign`) and Rust. Builds `build/dist/PortQuarry.app` with native AArch64 JIT enabled. |
 | `make test` | Run on macOS with Xcode to build the ARM guest probes and run the Rust test suites. Use `make cpu-test` for the interpreter tests alone. |
 
 Android release artifacts use the release signing key. For Linux Android builds, set `PQ_BUZZBEE_IPA` to a BuzzBee IPA built from the same checkout on macOS.

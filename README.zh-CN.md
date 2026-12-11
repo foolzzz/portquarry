@@ -86,6 +86,7 @@ Pixel 6 每版取三次中位数，包含截图采集耗时。iPhone 14 每版�
 | --- | --- |
 | `make ios-ipa` | 需要 macOS、Xcode、XcodeGen 和 Rust 目标 `aarch64-apple-ios`。生成未签名的 IPA。 |
 | `make android-apk` | 需要 JDK、Android SDK Platform 36、Build Tools 36.0.0、NDK 28.1.13356709 和 Rust 目标 `aarch64-linux-android`。默认用测试密钥签名。 |
+| `make macos-app` | 需要 Apple Silicon macOS、Command Line Tools（`swiftc`、`clang`、`codesign`）和 Rust。生成默认启用 AArch64 JIT 的 `build/dist/PortQuarry.app`。 |
 | `make test` | 在装有 Xcode 的 macOS 上构建 ARM 来宾测试程序并运行 Rust 测试。只测解释器可运行 `make cpu-test`。 |
 
 Android 正式包使用发布密钥签名。在 Linux 上构建 Android 时，用 `PQ_BUZZBEE_IPA` 指向同一份源码在 macOS 上构建的 BuzzBee IPA。

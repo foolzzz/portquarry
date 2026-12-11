@@ -64,13 +64,13 @@ pub(crate) fn post_magnetic_field(x: f32, y: f32, z: f32) {
 
 /// A magnetometer reading in microtesla along the guest screen's axes, with the device's own
 /// magnetism taken out, for headings. Android's magnetometer already reads it that way.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 pub(crate) fn post_calibrated_magnetic_field(x: f32, y: f32, z: f32) {
     with_inbox(|inbox| inbox.post_calibrated_magnetic_field([x, y, z]));
 }
 
 /// Seconds between the headings the guest in front wants, or 0 when it wants none.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 pub(crate) fn heading_interval() -> f64 {
     with_inbox(|inbox| inbox.heading_interval()).flatten().map_or(0.0, |interval| interval.as_secs_f64())
 }
